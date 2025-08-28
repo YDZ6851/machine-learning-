@@ -1,0 +1,61 @@
+# Load required package
+library(randomForest)
+
+# Set seed for reproducibility
+set.seed( )
+
+# Input file name (tab-separated, header=TRUE, row.names=1)
+inputFile <- "input_data.txt"  # Replace with your input file
+
+# Read input file
+data <- read.table(inputFile, header = TRUE, sep = "\t", check.names = FALSE, row.names = 1)
+data <- t(data)  # Transpose: samples as rows, features as columns
+data <- scale(data)  # Scale data (center and scale)
+
+# Extract group labels from row names (assumes format like "sample-group")
+group <- gsub("(.*)\\-(.*)", "\\2", row.names(data))
+group <- as.factor(group)  # Convert to factor for classification
+
+# Build initial Random Forest with 500 trees
+rf <- randomForest(group ~ ., data = data, ntree = 500)
+
+# Plot error rates and save to PDF
+pdf(file = "rf_error_plot.pdf", width = 6, height = 6)
+plot(rf, main = "Random Forest Error Rates", lwd = 2)
+dev.off()
+
+# Find the number of trees with minimum OOB error
+optionTrees <- which.min(rf$err.rate[, 1])
+
+# Rebuild Random Forest with optimal number of trees
+rf_opt <- randomForest(group ~ ., data = data, ntree = optionTrees)
+
+# Get feature importance
+importance_scores <- importance(rf_opt)
+
+# Sort and select top N features by MeanDecreaseGini (e.g., top 10)
+topN <- 10  # Adjust as needed
+topGenes_idx <- head(order(importance_scores[, "MeanDecreaseGini"], decreasing = TRUE), topN)
+topGenes_names <- rownames(importance_scores)[topGenes_idx]
+top_importance <- importance_scores[topGenes_idx, ]
+
+# Save importance plot for top features
+pdf(file = "top_features_importance.pdf", width = 6.2, height = 5.8)
+varImpPlot(rf_opt, main = "Top Features Importance", n.var = length(topGenes_names))
+dev.off()
+
+# Save full importance plot
+pdf(file = "all_features_importance.pdf", width = 6.2, height = 5.8)
+varImpPlot(rf_opt, main = "All Features Importance")
+dev.off()
+
+# Select features with importance > 0 (adjust threshold as needed, e.g., >0)
+selectedGenes <- names(importance_scores[order(importance_scores[, "MeanDecreaseGini"], decreasing = TRUE), ][importance_scores[, "MeanDecreaseGini"] > 0])
+
+# Write selected genes to file
+write.table(selectedGenes, file = "selected_features.txt", sep = "\t", quote = FALSE, col.names = FALSE, row.names = FALSE)
+
+# Output expression of selected features
+sigExp <- t(data[, selectedGenes])
+sigExpOut <- rbind(ID = colnames(sigExp), sigExp)
+write.table(sigExpOut, file = "selected_features_expression.txt", sep = "\t", quote = FALSE, col.names = FALSE)

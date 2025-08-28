@@ -1,0 +1,51 @@
+# Clear workspace
+rm(list = ls())
+
+# Load required packages
+library(e1071)
+library(kernlab)
+library(caret)
+
+# Set seed for reproducibility
+set.seed( )
+
+# Input file name (CSV, row.names=1)
+inputFile <- "input_data.csv"  # Replace with your input file
+
+# Read input file
+data <- read.csv(inputFile, row.names = 1)
+data <- t(data)  # Transpose: samples as rows, features as columns
+data <- scale(data, center = TRUE, scale = TRUE)  # Scale data
+
+# Extract group labels from row names (assumes format like "sample_group")
+group <- gsub("(.*)\\_(.*)", "\\2", row.names(data))
+group <- as.numeric(as.factor(group))  # Convert to numeric factors (e.g., 1 and 2 for two groups)
+
+# Perform SVM-RFE
+profile <- rfe(x = data,
+               y = group,
+               sizes = seq(10, 1000, by = 5),
+               rfeControl = rfeControl(functions = caretFuncs, method = "cv"),
+               method = "svmRadial")  # Use svmRadial for radial kernel
+
+# Plot RMSE vs. Number of Variables and save to PDF
+pdf(file = "svm_rfe_plot.pdf", width = 6, height = 5.5)
+par(las = 1)
+x <- profile$results$Variables
+y <- profile$results$RMSE
+plot(x, y, xlab = "Number of Variables", ylab = "RMSE (Cross-Validation)", col = "darkgreen")
+lines(x, y, col = "darkgreen")
+
+# Highlight minimum point
+wmin <- which.min(y)
+wmin_x <- x[wmin]
+wmin_y <- y[wmin]
+points(wmin_x, wmin_y, col = "blue", pch = 16)
+text(wmin_x, wmin_y, paste0('N=', wmin_x), pos = 2, col = 2)
+dev.off()
+
+# Get optimal features
+featureGenes <- profile$optVariables
+
+# Write optimal features to file
+write.table(featureGenes, file = "svm_rfe_selected_features.txt", sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
